@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "image_id": "axisag_2023_04_30_12_21_44_083769_events_036c6da_oak1_rgb_12567",
+      "bed_row_roi": {
+        "mode": "union",
+        "polygons": []
+      },
+      "include_regions": [],
+      "ignore_regions": [],
+      "class_overrides": [],
+      "notes": ""
+    }
+  ]
+}

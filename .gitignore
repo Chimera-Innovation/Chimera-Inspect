@@ -1,0 +1,70 @@
+# Generated and dataset image assets under strawberry
+strawberry/**/*.png
+strawberry/**/*.jpg
+strawberry/**/*.jpeg
+strawberry/**/*.bmp
+strawberry/**/*.tif
+strawberry/**/*.tiff
+strawberry/**/*.webp
+
+# Strawberry generated batch outputs
+strawberry/batch_run_500/
+strawberry/batch_smoke_10/
+strawberry/batch_smoke_50/
+strawberry/chain_test20_clean/
+strawberry/chain_test20_moved/
+strawberry/validation_smoke10/
+strawberry/validation_subset50/
+strawberry/review_queue_smoke10/
+strawberry/feedback_smoke10/
+strawberry/vllm_case_smoke10/
+strawberry/yolo_sam_dino_val/
+strawberry/yolo_sam_dino_val_moved/
+strawberry/yolo_sam_refined_val/
+# Per-run/generated artifacts, reports, previews
+strawberry/**/artifacts/
+strawberry/**/reports/
+strawberry/**/previews/
+strawberry/**/results/
+strawberry/**/predict/
+strawberry/**/sam_refined/
+strawberry/**/dino_manifest/
+strawberry/**/report/
+
+# Logs, caches, model weights, transient outputs
+**/__pycache__/
+*.log
+*.cache
+*.pt
+
+# Optional: generated per-run summaries/manifests
+strawberry/**/leaf_sign_features.jsonl
+strawberry/**/leaf_sign_features.csv
+strawberry/**/leaf_sign_features_summary.json
+strawberry/**/leaf_sign_manifest.jsonl
+strawberry/**/leaf_sign_manifest.csv
+strawberry/**/leaf_sign_manifest_report.json
+strawberry/**/leaf_patch_candidates.json
+strawberry/**/leaf_patch_candidates.csv
+strawberry/**/leaf_patch_candidates_summary.json
+# Strawberry generated outputs
+strawberry/class_balance_fullval_balanced/
+strawberry/class_balance_fullval_raw/
+strawberry/class_balance_smoke10/
+strawberry/class_balance_subset50_raw/
+strawberry/class_balance_train_balanced_smoke/
+strawberry/class_balance_train_raw_smoke/
+strawberry/leaf_sign_smoke_export/
+strawberry/qc_leaf_val_subset_dino/
+strawberry/qc_leaf_val_subset_export/
+strawberry/qc_leaf_val_subset_features/
+strawberry/qc_leaf_val_subset_patches/
+strawberry/qc_panels_smoke/
+strawberry/qc_panels_val_full/
+strawberry/quality_signal_smoke10/
+strawberry/shared_dino_full/
+strawberry/smoke_output/
+strawberry/yolo_fruit_runs/
+
+# Optional, if these are generated and not source data
+strawberry/yolo_fruit_full_dataset/labels/

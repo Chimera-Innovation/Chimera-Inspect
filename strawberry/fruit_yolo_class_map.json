@@ -1,0 +1,66 @@
+﻿{
+  "yolo_class_names": [
+    "ripe_fruit",
+    "unripe_fruit",
+    "small_green",
+    "large_green",
+    "detached_fruit",
+    "flower"
+  ],
+  "yolo_name_to_id": {
+    "ripe_fruit": 0,
+    "unripe_fruit": 1,
+    "small_green": 2,
+    "large_green": 3,
+    "detached_fruit": 4,
+    "flower": 5
+  },
+  "coco_category_id_to_yolo": {
+    "3": {
+      "coco_name": "Detached Fruit",
+      "normalized_name": "detached_fruit",
+      "yolo_id": 4,
+      "yolo_name": "detached_fruit"
+    },
+    "4": {
+      "coco_name": "Flower",
+      "normalized_name": "flower",
+      "yolo_id": 5,
+      "yolo_name": "flower"
+    },
+    "5": {
+      "coco_name": "Large green",
+      "normalized_name": "large_green",
+      "yolo_id": 3,
+      "yolo_name": "large_green"
+    },
+    "7": {
+      "coco_name": "Ripe fruit",
+      "normalized_name": "ripe_fruit",
+      "yolo_id": 0,
+      "yolo_name": "ripe_fruit"
+    },
+    "8": {
+      "coco_name": "Small Green",
+      "normalized_name": "small_green",
+      "yolo_id": 2,
+      "yolo_name": "small_green"
+    },
+    "10": {
+      "coco_name": "Unripe fruit",
+      "normalized_name": "unripe_fruit",
+      "yolo_id": 1,
+      "yolo_name": "unripe_fruit"
+    }
+  },
+  "notes": {
+    "excluded_from_detector": [
+      "leaf",
+      "stem",
+      "calyx",
+      "bud",
+      "background"
+    ],
+    "normalization_rule": "lowercase, trim, convert spaces and hyphens to underscores"
+  }
+}

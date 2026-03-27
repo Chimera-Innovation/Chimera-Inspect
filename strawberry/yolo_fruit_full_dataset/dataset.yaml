@@ -1,0 +1,10 @@
+path: /mnt/d/Chimera-Inspect/strawberry/yolo_fruit_full_dataset
+train: images/train
+val: images/val
+names:
+  0: ripe_fruit
+  1: unripe_fruit
+  2: small_green
+  3: large_green
+  4: detached_fruit
+  5: flower
