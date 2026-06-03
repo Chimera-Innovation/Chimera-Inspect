@@ -1,0 +1,13 @@
+{
+  "disease": [
+    "Early blight",
+    "Angular leaf spot",
+    "Nutrient stress",
+    "Powdery mildew",
+    "Heat stress"
+  ],
+  "spread_risk": ["Low", "Medium", "High"],
+  "cluster": ["Cluster A", "Cluster B", "North Edge", "Irrigation Line 3", "Southwest Pocket"],
+  "spread_direction": ["East", "North-East", "South", "West", "Row Parallel"],
+  "priority": ["LOW", "MEDIUM", "HIGH"]
+}

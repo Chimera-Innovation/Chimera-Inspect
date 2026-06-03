@@ -1,26 +1,86 @@
 # Chimera Inspect
 
-Chimera Inspect is a standalone FastAPI post-descent anomaly analysis engine for agricultural UAV workflows.
+Chimera Inspect now contains two usable paths:
 
-It takes raw descent imagery, selects the best usable frame, isolates candidate plant regions, identifies and ranks anomalous zones, optionally reasons over the top flagged regions, retrieves similar prior cases, and saves a structured anomaly report for later decision layers.
+- a legacy FastAPI descent-analysis app under `/api`
+- the active strawberry batch workflow for leaf-first triage under `/strawberry`
 
-## Role in the Stack
+The recommended path in this repo is the leaf workflow:
 
-This app is not the full Chimera stack and it is not a mission action layer.
+`leaf masks -> leaf ROI export -> DINO/features/anomaly -> local VLM triage -> selective GPT-5.4 escalation -> QC panel + visual review UI`
 
-It belongs inside Chimera Inspect and answers:
-- where the anomalous regions are
-- which anomalies matter most
-- which regions should be escalated for reasoning
-- what structured inspection result should be saved
+## Leaf Workflow
 
-It does not decide whether to spray, revisit, or alert at the mission level.
+The leaf pipeline keeps the existing batch backbone and patches only the reasoning/review seam:
 
-## Pipeline
+- `strawberry/run_full_batch_pipeline.py` still orchestrates batch stages
+- `strawberry/run_batch_leaf_sign.py` builds leaf ROIs, features, and patch candidates
+- `strawberry/run_batch_dino_refine.py` provides leaf anomaly outputs
+- `strawberry/run_batch_vllm_reasoning.py` now performs leaf-first local triage and optional GPT-5.4 escalation
+- `strawberry/export_review_queue.py` builds a leaf-focused review queue
+- `strawberry/build_leaf_review_ui.py` turns the outputs into a static visual dashboard
+- `launch_leaf_triage.bat` launches the full Windows leaf workflow
 
-`descent image -> frame selection -> SAM region extraction -> anomaly scoring -> filter/rank anomalies -> LLaVA on top anomaly regions -> similarity retrieval -> save structured anomaly report`
+## Windows Launcher
 
-## Run
+From Windows PowerShell or `cmd.exe`:
+
+```bat
+D:\Chimera-Inspect\launch_leaf_triage.bat ^
+  --manifest-csv D:\Chimera-Inspect\strawberry\batch_smoke_10\batch_manifest.csv ^
+  --output-root D:\Chimera-Inspect\strawberry\batch_smoke_10 ^
+  --mask-dir D:\path\to\leaf_masks
+```
+
+Optional flags:
+
+- `--settings-yaml D:\Chimera-Inspect\config\settings.yaml`
+- `--dataset-yaml D:\Chimera-Inspect\strawberry\yolo_fruit_full_dataset\dataset.yaml`
+- `--image-id-filter some_image_id`
+- `--limit 10`
+- `--retry-failed`
+- `--skip-complete`
+- `--open-ui` or `--no-open-ui`
+
+The launcher calls `strawberry/run_leaf_triage_bundle.py`, which in turn runs:
+
+1. `leaf -> dino -> vllm -> qc`
+2. review queue export
+3. visual UI build
+
+The UI output lands at:
+
+- `OUTPUT_ROOT/leaf_ui/index.html`
+
+## GPT-5.4 Escalation
+
+GPT-5.4 is selective, not the default path.
+
+The local VLM triage runs first. GPT-5.4 is only requested when one or more of these apply:
+
+- local triage confidence is below the configured threshold
+- local triage explicitly asks for escalation
+- overall risk is `high` or `review_recommended`
+- top leaf anomaly score crosses the configured threshold
+- QC flags are present
+- ROI-level review is recommended
+
+Configure this in `config/settings.yaml`:
+
+```yaml
+local_vlm_endpoint_url: http://127.0.0.1:11434/api/generate
+local_vlm_model_name: llava:7b
+gpt54_escalation_enabled: false
+gpt54_model_name: gpt-5.4
+gpt54_api_key_env: OPENAI_API_KEY
+gpt54_use_web_search: false
+```
+
+If you enable GPT-5.4, the code uses the OpenAI Responses API and can optionally expose the web search tool.
+
+## Legacy API
+
+The older FastAPI descent-analysis path is still in the repo and remains untouched:
 
 ```bash
 pip install fastapi uvicorn pydantic pyyaml opencv-python numpy requests
@@ -28,61 +88,40 @@ cd /mnt/d/Chimera-Inspect
 uvicorn api.main:app --reload --app-dir /mnt/d/Chimera-Inspect
 ```
 
-## Sample request
+## Operator Review Console V1
 
-```json
-{
-  "image_paths": [
-    "D:/data/input/descent_frame_001.jpg",
-    "D:/data/input/descent_frame_002.jpg"
-  ],
-  "metadata": {
-    "polygon_id": "poly_123",
-    "crop_hint": "strawberry",
-    "timestamp": "2026-03-18T10:15:00Z",
-    "latitude": 49.2827,
-    "longitude": -123.1207,
-    "altitude_ft": 18.5,
-    "camera_mode": "rgb"
-  }
-}
-```
+The repo now includes a batch-first local operator console for AI-assisted image review while preserving the earlier single-image workbench.
 
-## Train classifier heads
-
-Prepare a CSV with columns `image_path,crop_label,symptom_label`, then run:
+### Run the backend
 
 ```bash
-cd /mnt/d
-source .venv-level-c/bin/activate
-python -m classify.train_heads \
-  --manifest /mnt/d/Chimera-Inspect/classify/training_manifest.example.csv \
-  --crop-out /mnt/d/models/crop_head.pt \
-  --symptom-out /mnt/d/models/symptom_head.pt \
-  --dinov2-repo-path /mnt/d/dinov2 \
-  --dinov2-model-name dinov2_vitb14 \
-  --device cpu
+cd /mnt/d/Chimera-Inspect
+uvicorn api.main:app --reload --host 0.0.0.0 --port 8001
 ```
 
-Then enable them in `config/settings.yaml`:
+### Run the frontend
 
-```yaml
-classifier_backend: torch_heads
-classifier_device: cpu
-crop_classifier_head_path: /mnt/d/models/crop_head.pt
-symptom_classifier_head_path: /mnt/d/models/symptom_head.pt
+```bash
+cd /mnt/d/Chimera-Inspect/frontend
+npm install
+npm run dev -- --host 0.0.0.0
 ```
 
-## Similarity memory
+### Test the batch review flow
 
-Accepted-region embeddings are saved under `/mnt/d/data/embeddings/` as normalized `float32` `.npy` files.
-The similarity manifest is stored at `/mnt/d/data/similarity_index/embedding_manifest.jsonl`.
-The app rebuilds or loads the similarity index under `/mnt/d/data/similarity_index/` on each request by default.
-If Faiss is unavailable, the app falls back automatically to exact NumPy inner-product search.
+1. Open `http://localhost:5173`
+2. Stay on `Batch review V1`
+3. Either upload a folder of RGB images or click `Load 300-image demo`
+4. Navigate image-by-image with the UI or keyboard shortcuts:
+   - `Left Arrow` = back
+   - `Right Arrow` = next
+   - `R` = reviewed
+   - `N` = needs attention
+   - `P` = pending
+5. Draw a human correction polygon directly on the image, choose a recommended action, add notes, and use `Send to Drone` or `Export Task`
 
-## API
+### Mocked areas
 
-- `GET /health`
-- `POST /analyze_descent`
-
-The app selects the sharpest frame, rejects unusable imagery, performs exhaustive SAM extraction, scores and ranks anomalous regions, computes DINOv2 embeddings, retrieves nearest similar prior regions, calls LLaVA only for the top flagged anomalies, saves artifacts under `data/`, and returns a structured JSON response.
+- Batch AI reasoning, zone insight, and initial polygons are mock-generated so the review loop is fully testable without a live inference service.
+- Prompt responses in the batch console are mock audit entries for `local` and `chatgpt` providers.
+- The original single-image pipeline endpoints and UI remain available under the `Single-image flow` tab.

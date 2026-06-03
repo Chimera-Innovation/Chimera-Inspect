@@ -2,29 +2,35 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import cv2
+import requests
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
-from level_c_app.api.schemas import AnalyzeDescentRequest, AnalyzeDescentResponse, LlavaResult, RegionResult
-from level_c_app.classify.dinov2_embed import build_dino_embedder
-from level_c_app.classify.features import compute_visual_findings
-from level_c_app.classify.score import build_region_scorer
-from level_c_app.classify.thresholds import FlagDecision, should_flag_region
-from level_c_app.intake.quality import assess_frame_quality
-from level_c_app.intake.select_frame import select_sharpest_frame
-from level_c_app.reason.llava_client import build_llava_client
-from level_c_app.reason.prompts import build_llava_prompt
-from level_c_app.segment.mask_filter import filter_masks
-from level_c_app.segment.region_ranker import RankedRegion, rank_regions
-from level_c_app.segment.sam_runner import build_sam_runner
-from level_c_app.similarity.embedding_store import append_manifest_row, normalize_embedding, save_embedding
-from level_c_app.similarity.search import build_or_load_similarity_backend, query_similar_regions
-from level_c_app.storage.paths import ArtifactPaths, get_artifact_paths
-from level_c_app.storage.save_artifacts import (
+from api.review_api import REVIEW_BATCH_ROOT, router as review_router
+from api.schemas import AnalyzeDescentRequest, AnalyzeDescentResponse, LlavaResult, RegionResult, UploadResponse, ProcessResponse, PromptRequest, PromptResponse, ReviewRequest
+from classify.dinov2_embed import build_dino_embedder
+from classify.features import compute_visual_findings
+from classify.score import build_region_scorer
+from classify.thresholds import FlagDecision, should_flag_region
+from intake.quality import assess_frame_quality
+from intake.select_frame import select_sharpest_frame
+from reason.llava_client import build_llava_client
+from reason.prompts import build_llava_prompt
+from segment.mask_filter import filter_masks
+from segment.region_ranker import RankedRegion, rank_regions
+from segment.sam_runner import build_sam_runner
+from similarity.embedding_store import append_manifest_row, normalize_embedding, save_embedding
+from similarity.search import build_or_load_similarity_backend, query_similar_regions
+from storage.paths import ArtifactPaths, get_artifact_paths
+from storage.save_artifacts import (
     save_binary_mask,
     save_crop,
     save_overlay,
@@ -32,6 +38,10 @@ from level_c_app.storage.save_artifacts import (
     save_result_json,
     save_selected_frame,
 )
+from strawberry.services.case_store import build_case_paths, initialize_case, load_case_json, save_case_json, to_case_url, case_dir_for
+from strawberry.services.process_single_image import build_case_response, process_case
+from strawberry.services.run_local_prompt import run_local_prompt
+from strawberry.services.run_chatgpt_prompt import run_chatgpt_prompt
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 APP_ROOT = Path("/mnt/d/Chimera-Inspect")
@@ -49,6 +59,27 @@ def load_settings() -> Dict[str, Any]:
 
 app = FastAPI(title="Chimera Inspect", version="0.1.0", description="Post-descent anomaly analysis engine for agricultural UAV imagery. Chimera Inspect selects the best descent frame, extracts candidate regions, scores and ranks anomalous zones, optionally reasons over the top flagged regions, retrieves similar prior cases, and saves a structured anomaly report.")
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://10.255.255.254:5173",
+        "http://172.24.92.110:5173",
+        "http://172.19.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+CASES_ROOT = APP_ROOT / "cases"
+CASES_ROOT.mkdir(parents=True, exist_ok=True)
+app.mount("/cases", StaticFiles(directory=str(CASES_ROOT)), name="cases")
+REVIEW_BATCH_ROOT.mkdir(parents=True, exist_ok=True)
+app.mount("/review_batches", StaticFiles(directory=str(REVIEW_BATCH_ROOT)), name="review_batches")
+app.include_router(review_router)
+
 
 @app.get("/health")
 def health() -> Dict[str, str]:
@@ -56,6 +87,55 @@ def health() -> Dict[str, str]:
 
     return {"status": "ok"}
 
+
+@app.get("/api/runtime/status")
+def runtime_status() -> Dict[str, Any]:
+    settings = load_settings()
+    local_vlm_endpoint = str(settings.get("local_vlm_endpoint_url") or settings.get("llava_endpoint_url") or "").strip()
+    local_vlm_request_format = str(settings.get("local_vlm_request_format") or settings.get("llava_request_format") or "").strip()
+    local_vlm_model = str(settings.get("local_vlm_model_name") or settings.get("llava_model_name") or "").strip()
+    local_vlm_mock_mode = bool(settings.get("local_vlm_mock_mode", settings.get("llava_mock_mode", True)))
+
+    gpt_enabled = bool(settings.get("gpt54_escalation_enabled", False))
+    gpt_api_env = str(settings.get("gpt54_api_key_env", "OPENAI_API_KEY"))
+    gpt_api_present = bool(os.getenv(gpt_api_env))
+
+    ollama_connected = False
+    ollama_error = ""
+    if local_vlm_request_format == "ollama_generate" and local_vlm_endpoint and not local_vlm_mock_mode:
+        try:
+            endpoint = local_vlm_endpoint
+            if endpoint.endswith("/api/generate"):
+                endpoint = endpoint[:-len("/api/generate")] + "/api/tags"
+            response = requests.get(endpoint, timeout=3.0)
+            response.raise_for_status()
+            payload = response.json() if response.content else {}
+            models = payload.get("models", []) if isinstance(payload, dict) else []
+            model_names = {str(row.get("name", "")) for row in models if isinstance(row, dict)}
+            ollama_connected = True
+            if local_vlm_model and model_names and local_vlm_model not in model_names:
+                ollama_error = f"Model {local_vlm_model} not found in Ollama tags."
+        except Exception as exc:
+            ollama_error = str(exc)
+
+    return {
+        "backend": {"status": "online"},
+        "ollama": {
+            "configured": bool(local_vlm_endpoint),
+            "mock_mode": local_vlm_mock_mode,
+            "request_format": local_vlm_request_format,
+            "model": local_vlm_model,
+            "connected": ollama_connected,
+            "status": "connected" if ollama_connected else ("mock" if local_vlm_mock_mode else "unavailable"),
+            "error": ollama_error,
+        },
+        "openai": {
+            "enabled": gpt_enabled,
+            "api_key_env": gpt_api_env,
+            "api_key_present": gpt_api_present,
+            "status": "ready" if (gpt_enabled and gpt_api_present) else ("disabled" if not gpt_enabled else "missing_key"),
+        },
+    }
 
 
 def _build_rejected_response(
@@ -341,5 +421,88 @@ def analyze_descent(request: AnalyzeDescentRequest) -> AnalyzeDescentResponse:
     return response
 
 
+
+
+
+
+
+
+
+
+@app.post("/api/cases/upload", response_model=UploadResponse)
+def upload_case(file: UploadFile = File(...)) -> UploadResponse:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Missing filename")
+    paths = initialize_case(file.filename)
+    suffix = Path(file.filename).suffix or ".jpg"
+    target = paths.source_dir / f"source{suffix}"
+    with target.open("wb") as handle:
+        handle.write(file.file.read())
+    case_json = load_case_json(paths.case_dir)
+    case_json["source"]["image_path"] = str(target)
+    save_case_json(paths.case_dir, case_json)
+    return UploadResponse(
+        case_id=paths.case_id,
+        filename=file.filename,
+        image_url=to_case_url(target),
+    )
+
+
+@app.post("/api/cases/{case_id}/process", response_model=ProcessResponse)
+def process_case_endpoint(case_id: str) -> ProcessResponse:
+    case_dir = case_dir_for(case_id)
+    if not case_dir.exists():
+        raise HTTPException(status_code=404, detail="Case not found")
+    paths = build_case_paths(case_id)
+    case_json = process_case(paths)
+    return ProcessResponse(case_id=case_id, status=case_json.get("status", "processed"), case=build_case_response(case_json))
+
+
+@app.get("/api/cases/{case_id}")
+def get_case(case_id: str) -> Dict[str, Any]:
+    case_dir = case_dir_for(case_id)
+    if not case_dir.exists():
+        raise HTTPException(status_code=404, detail="Case not found")
+    case_json = load_case_json(case_dir)
+    return build_case_response(case_json)
+
+
+@app.post("/api/cases/{case_id}/prompt/local", response_model=PromptResponse)
+def prompt_local(case_id: str, request: PromptRequest) -> PromptResponse:
+    case_dir = case_dir_for(case_id)
+    if not case_dir.exists():
+        raise HTTPException(status_code=404, detail="Case not found")
+    try:
+        record, errors = run_local_prompt(case_dir, request.prompt)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return PromptResponse(case_id=case_id, result=record, errors=errors)
+
+
+@app.post("/api/cases/{case_id}/prompt/chatgpt", response_model=PromptResponse)
+def prompt_chatgpt(case_id: str, request: PromptRequest) -> PromptResponse:
+    case_dir = case_dir_for(case_id)
+    if not case_dir.exists():
+        raise HTTPException(status_code=404, detail="Case not found")
+    try:
+        record, errors = run_chatgpt_prompt(case_dir, request.prompt)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return PromptResponse(case_id=case_id, result=record, errors=errors)
+
+
+@app.post("/api/cases/{case_id}/review")
+def submit_review(case_id: str, request: ReviewRequest) -> Dict[str, Any]:
+    case_dir = case_dir_for(case_id)
+    if not case_dir.exists():
+        raise HTTPException(status_code=404, detail="Case not found")
+    case_json = load_case_json(case_dir)
+    review = case_json.get("review", {})
+    review["decision"] = request.decision
+    review["notes"] = request.notes or ""
+    review["updated_at"] = datetime.utcnow().isoformat() + "Z"
+    case_json["review"] = review
+    save_case_json(case_dir, case_json)
+    return {"case_id": case_id, "review": review}
 
 

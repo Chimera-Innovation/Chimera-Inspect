@@ -35,6 +35,8 @@ similarity_backend: faiss
 similarity_filter_same_crop_only: false
 similarity_min_confidence_to_index: 0.0
 similarity_rebuild_on_each_request: true
+
+# Legacy local multimodal settings kept for compatibility.
 llava_mock_mode: false
 llava_request_format: ollama_generate
 llava_endpoint_url: http://127.0.0.1:11434/api/generate
@@ -42,4 +44,28 @@ llava_model_name: llava:7b
 llava_timeout_seconds: 30.0
 llava_api_key_env: LLAVA_API_KEY
 allow_mock_fallback: false
+
+# Preferred leaf triage settings.
+local_vlm_mock_mode: false
+local_vlm_request_format: ollama_generate
+local_vlm_endpoint_url: http://127.0.0.1:11434/api/generate
+local_vlm_model_name: llava:7b
+local_vlm_timeout_seconds: 30.0
+local_vlm_api_key_env: LLAVA_API_KEY
+leaf_triage_escalation_confidence_threshold: 0.82
+leaf_triage_anomaly_threshold: 0.35
+gpt54_escalation_enabled: true
+gpt54_mock_mode: false
+gpt54_endpoint_url: https://api.openai.com/v1/responses
+gpt54_model_name: gpt-5.5
+gpt54_api_key_env: OPENAI_API_KEY
+gpt54_timeout_seconds: 60.0
+gpt54_reasoning_effort: medium
+gpt54_use_web_search: true
+gpt54_max_images: 4
+gpt54_search_context_size: medium
+gpt54_user_location_city: Vancouver
+gpt54_user_location_region: British Columbia
+gpt54_user_location_country: CA
+gpt54_user_location_timezone: America/Vancouver
 

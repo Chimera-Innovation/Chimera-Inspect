@@ -16,7 +16,7 @@ from level_c_app.api.schemas import LlavaResult
 
 @dataclass
 class LlavaClientConfig:
-    """Runtime settings for the LLaVA client."""
+    """Runtime settings for the local multimodal triage client."""
 
     endpoint_url: Optional[str] = None
     timeout_seconds: float = 30.0
@@ -33,12 +33,12 @@ class LlavaClient:
         self.config = config or LlavaClientConfig()
 
     def analyze_region(self, image_path: str, prompt: str) -> LlavaResult:
-        """Run LLaVA or return a mock fallback result."""
+        """Run the local VLM or return a mock fallback result."""
 
         if self.config.mock_mode or not self.config.endpoint_url:
             return LlavaResult(
                 called=True,
-                visual_summary="Mock summary: visible plant region with possible stress markers.",
+                visual_summary="Mock summary: visible leaf region with possible stress markers.",
                 issue_categories=["possible_stress", "needs_review"],
                 raw_json={
                     "mode": "mock",
@@ -70,7 +70,7 @@ class LlavaClient:
 
     def _call_openai_compatible_chat(self, image_path: str, prompt: str) -> Dict[str, Any]:
         if not self.config.model_name:
-            raise RuntimeError("LLaVA model_name must be configured for openai_chat format.")
+            raise RuntimeError("local VLM model_name must be configured for openai_chat format.")
         image_data_uri = self._image_to_data_uri(image_path)
         headers = {"Content-Type": "application/json"}
         api_key = os.getenv(self.config.api_key_env)
@@ -106,7 +106,7 @@ class LlavaClient:
 
     def _call_ollama_generate(self, image_path: str, prompt: str) -> Dict[str, Any]:
         if not self.config.model_name:
-            raise RuntimeError("LLaVA model_name must be configured for ollama_generate format.")
+            raise RuntimeError("local VLM model_name must be configured for ollama_generate format.")
 
         response = requests.post(
             self.config.endpoint_url,
@@ -142,7 +142,7 @@ class LlavaClient:
         if isinstance(payload, str):
             stripped = payload.strip()
             return json.loads(stripped)
-        raise RuntimeError("Unsupported LLaVA response payload.")
+        raise RuntimeError("Unsupported local VLM response payload.")
 
     def _image_to_base64(self, image_path: str) -> str:
         return base64.b64encode(Path(image_path).read_bytes()).decode("utf-8")
@@ -155,15 +155,23 @@ class LlavaClient:
         return f"data:image/{mime};base64,{encoded}"
 
 
+def _setting(settings: Dict[str, Any], primary: str, legacy: str, default: Any) -> Any:
+    if primary in settings:
+        return settings.get(primary)
+    if legacy in settings:
+        return settings.get(legacy)
+    return default
+
+
 def build_llava_client(settings: Dict[str, Any]) -> LlavaClient:
-    """Create the configured LLaVA client."""
+    """Create the configured local multimodal triage client."""
 
     config = LlavaClientConfig(
-        endpoint_url=settings.get("llava_endpoint_url"),
-        timeout_seconds=float(settings.get("llava_timeout_seconds", 30.0)),
-        mock_mode=bool(settings.get("llava_mock_mode", True)),
-        request_format=str(settings.get("llava_request_format", "openai_chat")),
-        model_name=settings.get("llava_model_name"),
-        api_key_env=str(settings.get("llava_api_key_env", "LLAVA_API_KEY")),
+        endpoint_url=_setting(settings, "local_vlm_endpoint_url", "llava_endpoint_url", None),
+        timeout_seconds=float(_setting(settings, "local_vlm_timeout_seconds", "llava_timeout_seconds", 30.0)),
+        mock_mode=bool(_setting(settings, "local_vlm_mock_mode", "llava_mock_mode", True)),
+        request_format=str(_setting(settings, "local_vlm_request_format", "llava_request_format", "openai_chat")),
+        model_name=_setting(settings, "local_vlm_model_name", "llava_model_name", None),
+        api_key_env=str(_setting(settings, "local_vlm_api_key_env", "llava_api_key_env", "LLAVA_API_KEY")),
     )
     return LlavaClient(config)

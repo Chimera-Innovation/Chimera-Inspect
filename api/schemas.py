@@ -92,3 +92,39 @@ class AnalyzeDescentResponse(BaseModel):
     rejection_reason: Optional[str]
     best_regions: List[RegionResult]
     saved_result_path: Optional[str]
+
+class UploadResponse(BaseModel):
+    """Response for new case upload."""
+
+    case_id: str
+    filename: str
+    image_url: str
+
+
+class ProcessResponse(BaseModel):
+    """Response for case processing."""
+
+    case_id: str
+    status: str
+    case: Dict[str, Any]
+
+
+class PromptRequest(BaseModel):
+    """Prompt payload for local or GPT escalation."""
+
+    prompt: str
+
+
+class PromptResponse(BaseModel):
+    """Prompt response wrapper."""
+
+    case_id: str
+    result: Dict[str, Any]
+    errors: List[str]
+
+
+class ReviewRequest(BaseModel):
+    """Human review decision payload."""
+
+    decision: Literal["approved", "rejected", "needs_review", "pending"]
+    notes: Optional[str] = None

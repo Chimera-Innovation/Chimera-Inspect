@@ -7,6 +7,15 @@ strawberry/**/*.tif
 strawberry/**/*.tiff
 strawberry/**/*.webp
 
+# New generated output layout
+strawberry/runs/
+strawberry/archive/
+strawberry/**/leaf_ui/
+strawberry/**/leaf_review_queue/
+strawberry/**/review_queue/
+strawberry/**/qc_images/
+strawberry/**/tmp_*/
+
 # Strawberry generated batch outputs
 strawberry/batch_run_500/
 strawberry/batch_smoke_10/
@@ -68,3 +77,13 @@ strawberry/yolo_fruit_runs/
 
 # Optional, if these are generated and not source data
 strawberry/yolo_fruit_full_dataset/labels/
+
+# Frontend build outputs
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Single-image case storage
+cases/
+
+review_batches/
